@@ -1,7 +1,9 @@
 # 🚌 buss-display
 
-An ESP32-S3-Zero powered departure board showing the next buses from
-**Norra Sköndal** in Stockholm — live, straight from SL's realtime API.
+An ESP32-S3-Zero + 64×64 HUB75 LED matrix departure board showing the next
+buses from a Stockholm bus stop — live, straight from SL's realtime API.
+Station and direction are picked from a settings page the device serves at
+`http://buss-display.local/`.
 
 ```
 Norra Sköndal
@@ -16,10 +18,16 @@ Norra Sköndal
 ## How it works
 
 ```
-┌──────────────┐   HTTPS GET every ~30 s   ┌─────────────────────┐
+┌───────────────┐    GET every ~30 s        ┌─────────────────────┐
 │ ESP32-S3-Zero │ ────────────────────────► │  SL Transport API   │
-│  + display    │ ◄──────────────────────── │  (free, no API key) │
-└──────────────┘   JSON: next departures    └─────────────────────┘
+│ + HUB75 panel │ ◄──────────────────────── │  (free, no API key) │
+└───────┬───────┘    JSON: next departures  └──────────▲──────────┘
+        │ serves settings page                         │ station search +
+        ▼                                              │ live preview (CORS *)
+┌─────────────────────────┐                            │
+│ your phone / browser    │ ───────────────────────────┘
+│ buss-display.local      │
+└─────────────────────────┘
 ```
 
 The board polls the [SL Transport API](https://www.trafiklab.se/api/our-apis/sl/transport/)
@@ -47,13 +55,40 @@ Only three fields per departure are kept:
 | `destination` | `Gullmarsplan` | Destination column |
 | `display` | `Nu`, `5 min`, `17:42` | Time-left column |
 
+## Settings page
+
+The device serves `http://buss-display.local/` on your Wi-Fi. Because the SL
+API sends `Access-Control-Allow-Origin: *`, the page does the heavy lifting
+**in the browser**: typeahead search over all 6,510 SL sites (the 1.3 MB list
+never touches the ESP32), a live preview of upcoming departures, and
+direction options labeled with sampled destinations (since `direction_code`
+is per-line, not geographic). Saving POSTs a tiny `{siteId, name, direction}`
+to the device, which persists it in NVS flash — settings survive power cuts.
+
 ## Repo contents
 
-| File | Purpose |
+| Path | Purpose |
 |---|---|
-| [`fetch_departures.py`](fetch_departures.py) | Reference implementation of the fetch + render loop. Mirrors exactly what the firmware will do. |
+| [`src/main.cpp`](src/main.cpp) | Firmware: Wi-Fi, SL fetch (ArduinoJson filtered parse), HUB75 rendering |
+| [`src/web.cpp`](src/web.cpp) | Settings page + `/api/settings` endpoint |
+| [`src/settings.cpp`](src/settings.cpp) | NVS-persisted settings (station, direction) |
+| [`include/config.h`](include/config.h) | Pin map, panel constants, layout, colors, defaults |
+| [`docs/hardware-reference.md`](docs/hardware-reference.md) | Board, wiring, power — everything hardware |
+| [`fetch_departures.py`](fetch_departures.py) | Desktop reference implementation of the fetch + render loop |
 
-Try it:
+## Build & flash
+
+```bash
+pio run -e s3mini -t upload -t monitor
+```
+
+No Wi-Fi credentials in the code: the device uses whatever network is saved
+in its NVS flash (WiFiManager pattern). On a fresh board — or after a network
+change — it opens a **Buss-Setup** access point; join it from a phone and pick
+your network. It alternates between retrying the saved network (3 min) and
+portal windows (3 min), so it can never get permanently stuck headless.
+
+Or try the fetch logic without hardware:
 
 ```bash
 python3 fetch_departures.py
@@ -75,10 +110,21 @@ python3 fetch_departures.py
 - **Line names aren't all digits** (`812C`), and destination names can
   be 20+ chars (`Brandbergens centrum`) — columns truncate accordingly.
 
+## Display layout
+
+TomThumb 3×5 font on the 64×64 panel: station header, separator, then 9
+departure rows (line number in SL red — or blue for Blåbuss trunk lines —
+destination in white, time right-aligned in green). Set `SHOW_HEADER 0` in
+`config.h` to fit 10 rows instead. The onboard WS2812 doubles as a status
+LED: blue connecting, green ok, yellow fetching, red fetch failed (the panel
+then keeps showing the last good data plus a red corner pixel).
+
 ## Roadmap
 
 - [x] Investigate & verify the data source
 - [x] Reference fetch + render implementation
-- [ ] ESP32-S3-Zero firmware (Wi-Fi + HTTP + ArduinoJson filtered parse)
-- [ ] Pick and drive a display (e-paper / OLED / LED matrix)
+- [x] ESP32-S3-Zero firmware (Wi-Fi + HTTP + ArduinoJson filtered parse)
+- [x] Drive the 64×64 HUB75 panel
+- [x] Web settings page (station picker + direction)
+- [ ] Flash & verify on the real hardware
 - [ ] Case & mounting

@@ -49,7 +49,7 @@ def render(rows):
     for r in rows:
         line = r["line"][:LINE_W]
         dest = r["dest"][:DEST_W]
-        time = r["display"].replace(" min", "min")[:TIME_W]
+        time = r["display"].replace(" min", "m")[:TIME_W]
         print(f"{line:<{LINE_W}} {dest:<{DEST_W}}{time:>{TIME_W}}")
 
 
